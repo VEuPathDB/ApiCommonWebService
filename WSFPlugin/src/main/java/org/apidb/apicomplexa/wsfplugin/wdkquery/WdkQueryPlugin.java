@@ -34,6 +34,7 @@ import org.gusdb.wdk.model.question.Question;
 import org.gusdb.wdk.model.user.StepContainer;
 import org.gusdb.wdk.model.user.User;
 import org.gusdb.wdk.model.user.UserFactory;
+import org.gusdb.wdk.model.user.token.BearerTokenFactory;
 import org.gusdb.wsf.plugin.AbstractPlugin;
 import org.gusdb.wsf.plugin.PluginModelException;
 import org.gusdb.wsf.plugin.PluginRequest;
@@ -169,9 +170,8 @@ public class WdkQueryPlugin extends AbstractPlugin {
 
       // FIXME: should not go to OAuth to find user again; find a way to avoid this
       String bearerToken = request.getContext().get(Utilities.CONTEXT_KEY_BEARER_TOKEN_STRING);
-      UserFactory factory = wdkModel.getUserFactory();
-      ValidatedToken token = factory.validateBearerToken(bearerToken);
-      User user = factory.convertToUser(token);
+      ValidatedToken token = new BearerTokenFactory(wdkModel).validateBearerToken(bearerToken);
+      User user = new UserFactory(wdkModel).convertToUser(token);
 
       // web service call to get param values
       if (paramName != null) {

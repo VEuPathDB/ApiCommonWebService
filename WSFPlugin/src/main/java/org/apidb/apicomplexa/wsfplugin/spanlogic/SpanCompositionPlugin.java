@@ -30,6 +30,7 @@ import org.gusdb.wdk.model.user.Step;
 import org.gusdb.wdk.model.user.StepFactory;
 import org.gusdb.wdk.model.user.User;
 import org.gusdb.wdk.model.user.UserFactory;
+import org.gusdb.wdk.model.user.token.BearerTokenFactory;
 import org.gusdb.wsf.plugin.AbstractPlugin;
 import org.gusdb.wsf.plugin.PluginModelException;
 import org.gusdb.wsf.plugin.PluginRequest;
@@ -305,9 +306,8 @@ public class SpanCompositionPlugin extends AbstractPlugin {
     try {
       // FIXME: should not go to OAuth to find user again; find a way to avoid this
       String bearerToken = request.getContext().get(Utilities.CONTEXT_KEY_BEARER_TOKEN_STRING);
-      UserFactory factory = wdkModel.getUserFactory();
-      ValidatedToken token = factory.validateBearerToken(bearerToken);
-      User user = factory.convertToUser(token);
+      ValidatedToken token = new BearerTokenFactory(wdkModel).validateBearerToken(bearerToken);
+      User user = new UserFactory(wdkModel).convertToUser(token);
 
       // create temp tables from caches
       Flag flag = new Flag();
