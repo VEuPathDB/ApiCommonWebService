@@ -1,12 +1,17 @@
 package org.apidb.apicomplexa.wsfplugin.highspeedsnpsearch;
 
+import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +20,6 @@ import java.util.Set;
 import javax.sql.DataSource;
 
 import org.gusdb.fgputil.db.SqlUtils;
-import org.gusdb.fgputil.runtime.GusHome;
 import org.gusdb.wsf.plugin.PluginModelException;
 import org.gusdb.wsf.plugin.PluginRequest;
 import org.gusdb.wsf.plugin.PluginUserException;
@@ -121,6 +125,14 @@ public class FindGenesWithSnpCharsPlugin extends FindPolymorphismsPlugin {
             "where g.source_id is not null" + newline +
             " and g.organism = '" + organism + "'";
 
+        // hsssGeneCharacteristicsFilter merge-joins this file against the SNP stream,
+        // which arrives in contig-INDEX order because that is how the strain files are
+        // built. So this file must be in that order too. Sorting it by accession only
+        // agrees with the index order when the two happen to coincide, which for most
+        // genomes they do not.
+        Map<String, Integer> contigIndex = readContigIndex(organismDir, params);
+        List<GeneLocation> genes = new ArrayList<GeneLocation>();
+
         ResultSet rs = null;
 
         try {
@@ -128,6 +140,11 @@ public class FindGenesWithSnpCharsPlugin extends FindPolymorphismsPlugin {
 
           while (rs.next()) {
             String seqId = rs.getString(1);
+            Integer index = contigIndex.get(seqId);
+            // a sequence with no SNP data has no index, so no SNP can ever fall in its
+            // genes. Leaving them out keeps the file in a single total order.
+            if (index == null)
+              continue;
             String start = rs.getString(2);
             String end = rs.getString(3);
             String geneId = rs.getString(4);
@@ -136,11 +153,18 @@ public class FindGenesWithSnpCharsPlugin extends FindPolymorphismsPlugin {
             String cdsLen = rs.getString(5) == null ? "" : rs.getString(5);
             String synSites = rs.getString(6) == null ? "" : rs.getString(6);
             String nonsynSites = rs.getString(7) == null ? "" : rs.getString(7);
-            bw.write(seqId + "\t" + start + "\t" + end + "\t" + geneId + "\t"
-                + cdsLen + "\t" + synSites + "\t" + nonsynSites);
-            bw.newLine();
+            genes.add(new GeneLocation(index, Long.parseLong(start),
+                seqId + "\t" + start + "\t" + end + "\t" + geneId + "\t"
+                    + cdsLen + "\t" + synSites + "\t" + nonsynSites));
           }
 
+          genes.sort(Comparator.comparingInt((GeneLocation g) -> g.contigIndex)
+              .thenComparingLong(g -> g.start));
+
+          for (GeneLocation gene : genes) {
+            bw.write(gene.line);
+            bw.newLine();
+          }
         }
         catch (SQLException ex) {
           throw new PluginModelException(ex);
@@ -157,21 +181,49 @@ public class FindGenesWithSnpCharsPlugin extends FindPolymorphismsPlugin {
       try {
         if (bw != null) {
           bw.close();
-	  // run Unix sort on newly-created file, so it's ordered like the SNP files
-	  String gusBin = GusHome.getGusHome() + "/bin";
-          ProcessBuilder builder
-	      = new ProcessBuilder(gusBin + "/apiSortNoLocale", "-k", "1,1", "-k", "2,2n", "-o",
-				   jobDir.getPath() + "/" + geneLocationsFileName,
-				   jobDir.getPath() + "/" + geneLocationsFileName);
-	  builder.start().waitFor();
-	}
+        }
       }
       catch (IOException e) {
         throw new PluginModelException("Failed closing file" + filtersFile, e);
       }
-      catch (InterruptedException e) {
-        throw new PluginModelException("Failed sorting file" + filtersFile, e);
+    }
+  }
+
+  /**
+   * The index each sequence carries in the strain files, read from the same map the
+   * filter uses, so the two agree by construction rather than by coincidence.
+   */
+  private Map<String, Integer> readContigIndex(File organismDir, Map<String, String> params)
+      throws PluginModelException {
+    File readFreqDir = new File(organismDir, "readFreq" + params.get(PARAM_READ_FREQ_PERCENT));
+    File mapFile = new File(readFreqDir, "contigIdToSourceId.dat");
+    Map<String, Integer> index = new HashMap<String, Integer>();
+    try (BufferedReader br = new BufferedReader(new FileReader(mapFile))) {
+      String line;
+      while ((line = br.readLine()) != null) {
+        String[] parts = line.split("\t");
+        if (parts.length < 2)
+          continue;
+        index.put(parts[1], Integer.valueOf(parts[0]));
       }
+    }
+    catch (IOException e) {
+      throw new PluginModelException("Failed reading contig id map " + mapFile, e);
+    }
+    if (index.isEmpty())
+      throw new PluginModelException("Contig id map is empty: " + mapFile);
+    return index;
+  }
+
+  private static class GeneLocation {
+    final int contigIndex;
+    final long start;
+    final String line;
+
+    GeneLocation(int contigIndex, long start, String line) {
+      this.contigIndex = contigIndex;
+      this.start = start;
+      this.line = line;
     }
   }
 
