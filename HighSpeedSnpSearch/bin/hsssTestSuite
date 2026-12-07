@@ -105,6 +105,28 @@ fi
 echo "matched"
 echo ""
 
+# Same SNPs, same gene coordinates, sequences renamed so that contig-index order is
+# the reverse of accession order.  The map above happens to list accessions in index
+# order; most real builds do not (40 of 68 organisms with dnaseq data in build-72),
+# and the filter must not care what a sequence is called.
+mkdir -p inverted
+cp 1 2 3 4 referenceGenome.dat strainIdToName.dat inverted/
+cp $PROJECT_HOME/ApiCommonWebService/HighSpeedSnpSearch/test/textData/contigIdToSourceIdInverted.dat inverted/contigIdToSourceId.dat
+
+hsssGenerateGeneCharsScript $testDir/inverted $testDir 1 runGeneCharsInverted geneCharsInverted_result.txt 20 1 strainsList.txt hsssReconstructSnpId Variant_ NULL $PROJECT_HOME/ApiCommonWebService/HighSpeedSnpSearch/test/textData/geneFiltersInverted.txt all 0 -1 0 -1 0 -1
+chmod +x runGeneCharsInverted
+
+./runGeneCharsInverted
+
+echo "Comparing expected runGeneChars output with inverted-contig-map result..."
+diff $PROJECT_HOME/ApiCommonWebService/HighSpeedSnpSearch/test/expected/geneCharsFilter.txt geneCharsInverted_result.txt
+diffStat=$?
+if [ $diffStat != 0 ]; then
+   exit -1
+fi
+echo "matched"
+echo ""
+
 # test making a consensus from a merged output
 hsssMergedToConsensus mergeStrains_test.out referenceGenome.dat 4 0 1 > consensus.out
 hsssDumpConsensusFile consensus.out > consensus.txt
