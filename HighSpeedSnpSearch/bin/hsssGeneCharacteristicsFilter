@@ -23,6 +23,12 @@ chomp $geneLocationLine;
 my ($filterContigId, $filterStart, $filterEnd, $filterGeneId,
     $filterCdsLen, $filterSynSites, $filterNonsynSites) = split(/\t/, $geneLocationLine);
 
+# Both streams are ordered by contig INDEX: the SNPs because that is how the strain
+# files are built, the genes because the caller sorts them that way.  Comparing
+# accessions instead would only agree with that order when they happen to sort the
+# same way, which for most genomes they do not.
+my $filterContigIndex = $contigIdToIndex{$filterContigId};
+
 my $withinFilter = 0;
 my $snpsCount = 0;
 my $codingCount = 0;
@@ -39,12 +45,15 @@ while(<STDIN>) {
   die "Can't map contigIndex '$contigIndex' in stdin" unless $contigSourceId;
 
   # skip this SNP if before current gene
-  if ($contigSourceId lt $filterContigId || ($contigSourceId eq $filterContigId && $location < $filterStart)) {
+  if (defined($filterContigIndex)
+      && ($contigIndex < $filterContigIndex
+          || ($contigIndex == $filterContigIndex && $location < $filterStart))) {
     next;
   }
 
   # gather stats for this SNP if within current gene
-  elsif ($contigSourceId eq $filterContigId && $location >= $filterStart && $location <= $filterEnd) {
+  elsif (defined($filterContigIndex) && $contigIndex == $filterContigIndex
+         && $location >= $filterStart && $location <= $filterEnd) {
     $snpsCount++;
     $codingCount++ if $productClass != 0;
     $synCount++ if $productClass == 1;
@@ -62,16 +71,20 @@ while(<STDIN>) {
 
     # skip past genes that are behind us
     # if gene's sequence source id does not have an index, then it has no snps. skip it.
-    while (!$contigIdToIndex{$filterContigId} || ($contigIdToIndex{$contigSourceId} > $contigIdToIndex{$filterContigId} || ($contigSourceId eq $filterContigId && $location > $filterEnd))) {
+    while (!defined($filterContigIndex)
+           || $contigIndex > $filterContigIndex
+           || ($contigIndex == $filterContigIndex && $location > $filterEnd)) {
       $geneLocationLine = <F>;
+      last unless defined $geneLocationLine;
       chomp $geneLocationLine;
-      last unless $geneLocationLine;
       ($filterContigId, $filterStart, $filterEnd, $filterGeneId,
        $filterCdsLen, $filterSynSites, $filterNonsynSites) = split(/\t/, $geneLocationLine);
+      $filterContigIndex = $contigIdToIndex{$filterContigId};
    }
 
     # if this SNP is inside the next gene, update counts
-    if ($contigSourceId eq $filterContigId && $location >= $filterStart && $location <= $filterEnd) {
+    if (defined($filterContigIndex) && $contigIndex == $filterContigIndex
+        && $location >= $filterStart && $location <= $filterEnd) {
       $snpsCount++;
       $codingCount++ if $productClass != 0;
       $synCount++ if $productClass == 1;
